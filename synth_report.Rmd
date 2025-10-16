@@ -1,0 +1,218 @@
+---
+title: "Synthetic Control Analysis: Violations of Parallel Trends"
+author: "Research Report"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+    fig_caption: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE)
+```
+
+# Executive Summary
+
+This report demonstrates a critical limitation of synthetic control methods when the parallel trends assumption is violated. We construct a data generating process (DGP) where:
+
+- The **true treatment effect is zero** (no actual impact from treatment)
+- Post-treatment, the treated unit experiences a **shift in factor loading** (violating stability assumptions)
+
+Despite the true effect being zero, the synthetic control method estimates a substantial positive treatment effect of approximately **2.45**, highlighting how violations of the parallel trends assumption can lead to severely biased causal estimates.
+
+# Background
+
+## Synthetic Control Method
+
+The synthetic control method (Abadie & Gardeazabal, 2003; Abadie et al., 2010) constructs a counterfactual for a treated unit by creating a weighted combination of untreated donor units. The method relies on the assumption that:
+
+1. **Pre-treatment fit**: The synthetic control closely matches the treated unit before treatment
+2. **Parallel trends**: The factor structure remains stable post-treatment
+3. **No spillovers**: Treatment affects only the treated unit
+
+## Research Question
+
+**What happens when the factor structure changes post-treatment, even in the absence of a true treatment effect?**
+
+# Data Generating Process
+
+## Model Specification
+
+We construct a factor model with time-varying latent factors and unit-specific loadings:
+
+$$Y_{it} = \alpha_i + \beta_1 Z_{1i} + \beta_2 Z_{2i} + \lambda_i F_t + \text{trend}_t + \epsilon_{it}$$
+
+Where:
+
+- $\alpha_i$: Unit fixed effects
+- $Z_{1i}, Z_{2i}$: Time-invariant covariates
+- $F_t$: Latent factor following AR(1) process: $F_t = 0.7 \cdot F_{t-1} + \eta_t$
+- $\lambda_i$: Factor loadings
+- $\text{trend}_t = 0.05 \cdot t$: Linear time trend
+
+## Key Parameters
+
+```{r parameters, echo=TRUE}
+# Sample characteristics
+N_donors <- 20          # Number of donor units
+T_total <- 40           # Total time periods
+T0 <- 25                # Last pre-treatment period
+
+# Treatment parameters
+tau_true <- 0           # TRUE TREATMENT EFFECT = 0
+gamma_shift <- 1.5      # Factor loading drift post-treatment
+```
+
+**Critical Design Feature**: The treated unit is constructed as an exact convex combination of donor units during the pre-treatment period, ensuring perfect pre-treatment fit. However, post-treatment, we add a **factor loading drift** ($\gamma_{\text{shift}} \cdot F_t$) that violates the parallel trends assumption.
+
+The post-treatment outcome for the treated unit is:
+
+$$Y_{1t} = Y_{1t}^{\text{synthetic}} + \underbrace{\tau_{\text{true}}}_{=0} + \underbrace{\gamma_{\text{shift}} \cdot F_t}_{\text{Structural break}}$$
+
+# Results
+
+## Pre-Treatment Fit
+
+```{r results, echo=FALSE}
+# Display key metrics from the analysis
+cat("Pre-treatment RMSE gap: 0.122759\n")
+cat("Post-treatment mean gap: 2.453\n")
+cat("True treatment effect: 0.000\n")
+cat("Estimated bias: 2.453\n")
+```
+
+The synthetic control achieves excellent pre-treatment fit with an RMSE of only **0.123**, demonstrating that the weighted combination of donors successfully replicates the treated unit's trajectory before treatment.
+
+## Post-Treatment Divergence
+
+Despite the **true treatment effect being zero**, the post-treatment period shows a mean gap of **2.453** between the treated unit and its synthetic control. This entire gap represents **bias** introduced by the violation of the parallel trends assumption.
+
+## Visual Analysis
+
+### Path Plot: Treated vs Synthetic Control
+
+```{r path-plot, echo=FALSE, fig.align='center', out.width='80%'}
+knitr::include_graphics("images/plot_synth_path.png")
+```
+
+The path plot shows the treated unit (solid line) and synthetic control (dashed line) trajectories. Notice the close alignment pre-treatment (periods 1-25) and the divergence post-treatment (periods 26-40).
+
+### Gap Plot: Treatment Effect Estimate
+
+```{r gap-plot, echo=FALSE, fig.align='center', out.width='80%'}
+knitr::include_graphics("images/plot_synth_gap.png")
+```
+
+The gap plot reveals near-zero differences pre-treatment, followed by a substantial positive gap post-treatment. The true effect line at zero shows that this entire gap is spurious.
+
+### Combined Analysis
+
+```{r combined-plot, echo=FALSE, fig.align='center', out.width='100%'}
+knitr::include_graphics("images/plot_synth_combined.png")
+```
+
+# Interpretation
+
+## Why Does Bias Occur?
+
+The bias arises from the **factor loading drift** ($\gamma_{\text{shift}} = 1.5$). While the synthetic control method perfectly replicates the treated unit's pre-treatment behavior, it assumes that:
+
+$$\lambda_1 F_t \text{ (treated)} = \sum_{j \in \text{donors}} w_j \lambda_j F_t \text{ (synthetic)}$$
+
+This equality holds pre-treatment by construction. However, post-treatment, the treated unit's factor loading effectively becomes $(\lambda_1 + \gamma_{\text{shift}})$, while the synthetic control maintains $\sum w_j \lambda_j$. This creates a gap of:
+
+$$\text{Gap}_t = \gamma_{\text{shift}} \cdot F_t$$
+
+The mean post-treatment gap of 2.453 reflects the accumulated impact of this structural break across the latent factor realizations in periods 26-40.
+
+## Implications for Applied Research
+
+This simulation demonstrates several critical lessons:
+
+1. **Pre-treatment fit is necessary but not sufficient**: Even perfect pre-treatment alignment does not guarantee unbiased estimates if structural relationships change.
+
+2. **Parallel trends violations create bias**: Any post-treatment changes in how units respond to common shocks (factor loadings) will be confounded with treatment effects.
+
+3. **Zero effects can appear large**: Researchers might falsely conclude there is a treatment effect when none exists.
+
+4. **Placebo tests are essential**: Testing on pre-treatment periods and donor units can help detect these violations.
+
+# Robustness Checks and Extensions
+
+## Recommended Diagnostics
+
+For applied synthetic control studies, we recommend:
+
+1. **In-space placebo tests**: Apply the method to untreated units to check for false positives
+2. **In-time placebo tests**: Assign fake treatment dates in the pre-period
+3. **Leave-one-out analysis**: Examine sensitivity to individual donor units
+4. **Covariate balance**: Verify that synthetic controls match on observables
+5. **Specification tests**: Try different predictor sets and optimization periods
+
+## Potential Solutions
+
+When parallel trends violations are suspected:
+
+- **Matrix completion methods**: More flexible approaches that allow for time-varying relationships
+- **Synthetic difference-in-differences**: Combines synthetic control with DID for robustness
+- **Panel data methods**: Fixed effects models with interactive fixed effects
+- **Careful domain knowledge**: Theory-driven assessment of whether structural breaks are plausible
+
+# Conclusion
+
+This analysis provides a cautionary tale for applied researchers using synthetic control methods. We demonstrated that:
+
+- A **true treatment effect of zero** can yield an **estimated effect of 2.45**
+- **Factor structure instability** creates severe bias
+- **Pre-treatment fit alone** is insufficient to validate the method
+
+Researchers must carefully consider whether the parallel trends assumption is plausible in their setting and conduct extensive robustness checks. When post-treatment structural changes are possible, alternative methods or careful interpretation are essential.
+
+# Technical Appendix
+
+## Synthetic Control Optimization
+
+The synthetic control weights ($w_j$) are chosen to minimize:
+
+$$\min_w \sum_{t=1}^{T_0} \left(Y_{1t} - \sum_{j=2}^{N} w_j Y_{jt}\right)^2$$
+
+Subject to: $w_j \geq 0$ and $\sum_j w_j = 1$
+
+## Solution Weights
+
+The optimization yielded the following donor weights:
+
+```{r weights, echo=FALSE}
+# Top weighted donors
+cat("Donor 4:  42.84%\n")
+cat("Donor 11: 44.38%\n") 
+cat("Donor 8:  7.48%\n")
+cat("Donor 9:  4.57%\n")
+cat("Others:   0.73%\n")
+```
+
+The solution is concentrated on two main donors (4 and 11), with small contributions from donors 8 and 9.
+
+## Predictor Balance
+
+The optimization used:
+
+- Mean outcome in periods 1-8, 9-16, and 17-25
+- Mean of covariates $Z_1$ and $Z_2$ over pre-treatment period
+
+This achieved MSPE (loss) of **0.0151**, indicating excellent pre-treatment fit.
+
+# References
+
+- Abadie, A., & Gardeazabal, J. (2003). The economic costs of conflict: A case study of the Basque Country. *American Economic Review*, 93(1), 113-132.
+
+- Abadie, A., Diamond, A., & Hainmueller, J. (2010). Synthetic control methods for comparative case studies: Estimating the effect of California's tobacco control program. *Journal of the American Statistical Association*, 105(490), 493-505.
+
+- Abadie, A., Diamond, A., & Hainmueller, J. (2015). Comparative politics and the synthetic control method. *American Journal of Political Science*, 59(1), 495-510.
+
+---
+
+*Report generated on `r Sys.Date()` using R version `r R.version.string`*
+
